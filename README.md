@@ -5,9 +5,9 @@ By using this mod, server owners can avoid mod incompatibility issues caused by 
 ServerRedirect supports Forge, Fabric, Bukkit/Spigot, SpongeVanilla/SpongeForge, Bungeecord/Waterfall and Velocity.
 
 ## Downloads
-Modrinth (recommended): [https://modrinth.com/plugin/server-redirect/versions](https://modrinth.com/plugin/server-redirect/versions)
-CurseForge (Mod): [https://www.curseforge.com/minecraft/mc-mods/server-redirect/files](https://www.curseforge.com/minecraft/mc-mods/server-redirect/files)
-CurseForge (Plugin): [https://www.curseforge.com/minecraft/mc-mods/server-redirect/files](https://www.curseforge.com/minecraft/bukkit-plugins/server-redirect/files)
+- Modrinth (recommended): [https://modrinth.com/plugin/server-redirect/versions](https://modrinth.com/plugin/server-redirect/versions)
+- CurseForge (Mod): [https://www.curseforge.com/minecraft/mc-mods/server-redirect/files](https://www.curseforge.com/minecraft/mc-mods/server-redirect/files)
+- CurseForge (Plugin): [https://www.curseforge.com/minecraft/mc-mods/server-redirect/files](https://www.curseforge.com/minecraft/bukkit-plugins/server-redirect/files)
 
 ## Commands, permissions, and more info on Modrinth
 Please visit the [Modrinth project page](https://modrinth.com/plugin/server-redirect) for details!
