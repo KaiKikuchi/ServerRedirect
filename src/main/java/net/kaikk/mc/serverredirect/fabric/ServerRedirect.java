@@ -34,6 +34,8 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.InteractionResult;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -123,31 +125,31 @@ public class ServerRedirect implements ModInitializer {
             try {
                 dispatcher.register(
                         Commands.literal("redirect")
-                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                                 .redirect(dispatcher.register(
                                         Commands.literal("serverredirect")
-                                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                                                 .then(commandAddress(ServerRedirect::sendTo))
                                 ))
                 );
                 dispatcher.register(
                         Commands.literal("fallback")
-                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                                 .redirect(dispatcher.register(
                                         Commands.literal("fallbackserver")
-                                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                                                 .then(commandAddress(ServerRedirect::sendFallbackTo))
                                 ))
                 );
 
                 dispatcher.register(
                         Commands.literal("ifplayercanredirect")
-                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                                 .then(commandIfPlayerRedirect(false))
                 );
                 dispatcher.register(
                         Commands.literal("ifplayercannotredirect")
-                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                                 .then(commandIfPlayerRedirect(true))
                 );
             } catch (Exception e) {
