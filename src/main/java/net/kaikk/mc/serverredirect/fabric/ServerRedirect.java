@@ -123,31 +123,31 @@ public class ServerRedirect implements ModInitializer {
             try {
                 dispatcher.register(
                         CommandManager.literal("redirect")
-                                .requires(cs -> cs.hasPermissionLevel(2))
+                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
                                 .redirect(dispatcher.register(
                                         CommandManager.literal("serverredirect")
-                                                .requires(cs -> cs.hasPermissionLevel(2))
+                                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
                                                 .then(commandAddress(ServerRedirect::sendTo))
                                 ))
                 );
                 dispatcher.register(
                         CommandManager.literal("fallback")
-                                .requires(cs -> cs.hasPermissionLevel(2))
+                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
                                 .redirect(dispatcher.register(
                                         CommandManager.literal("fallbackserver")
-                                                .requires(cs -> cs.hasPermissionLevel(2))
+                                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
                                                 .then(commandAddress(ServerRedirect::sendFallbackTo))
                                 ))
                 );
 
                 dispatcher.register(
                         CommandManager.literal("ifplayercanredirect")
-                                .requires(cs -> cs.hasPermissionLevel(2))
+                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
                                 .then(commandIfPlayerRedirect(false))
                 );
                 dispatcher.register(
                         CommandManager.literal("ifplayercannotredirect")
-                                .requires(cs -> cs.hasPermissionLevel(2))
+                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
                                 .then(commandIfPlayerRedirect(true))
                 );
             } catch (Exception e) {
@@ -207,7 +207,7 @@ public class ServerRedirect implements ModInitializer {
                                 cs.getArgument("Player(s)", EntitySelector.class).getPlayers(cs.getSource()).forEach(p -> {
                                     try {
                                         if (isUsingServerRedirect(p) != not) {
-                                            cs.getSource().getWorld().getServer().getCommandManager().executeWithPrefix(cs.getSource(), command.replace("%PlayerName", p.getGameProfile().getName()).replace("%PlayerId", p.getUuidAsString()));
+                                            cs.getSource().getWorld().getServer().getCommandManager().parseAndExecute(cs.getSource(), command.replace("%PlayerName", p.getGameProfile().name()).replace("%PlayerId", p.getUuidAsString()));
                                         }
                                     } catch (Exception e) {
                                         e.printStackTrace();
@@ -240,10 +240,10 @@ public class ServerRedirect implements ModInitializer {
         LOGGER.info("Connecting to {}", serverAddress);
         final MinecraftClient client = MinecraftClient.getInstance();
         if (client.world != null) {
-            client.world.disconnect();
+            client.world.disconnect(Text.empty());
         }
 
-        client.disconnect();
+        client.disconnect(Text.empty());
 
         client.setScreen(new MultiplayerScreen(new TitleScreen()));
         ConnectScreen.connect(client.currentScreen, client, ServerAddress.parse(serverAddress), new ServerInfo(serverAddress, serverAddress, ServerType.OTHER), false, null);
