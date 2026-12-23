@@ -1,6 +1,5 @@
 package net.kaikk.mc.serverredirect.fabric;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import io.netty.buffer.ByteBuf;
 import net.fabricmc.api.EnvType;
@@ -27,6 +26,7 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.arguments.selector.EntitySelector;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
@@ -176,7 +176,7 @@ public class ServerRedirect implements ModInitializer {
 
     private ArgumentBuilder<CommandSourceStack, ?> commandAddress(BiConsumer<ServerPlayer, String> consumer) {
         return Commands.argument("Player(s)", EntityArgument.players())
-                .then(Commands.argument("Server Address", StringArgumentType.greedyString())
+                .then(Commands.argument("Server Address", StringArgument.greedyString())
                         .executes(cs -> {
                             try {
                                 String addr = cs.getArgument("Server Address", String.class);
@@ -201,7 +201,7 @@ public class ServerRedirect implements ModInitializer {
 
     private ArgumentBuilder<CommandSourceStack, ?> commandIfPlayerRedirect(boolean not) {
         return Commands.argument("Player(s)", EntityArgument.players())
-                .then(Commands.argument("Command...", StringArgumentType.greedyString())
+                .then(Commands.argument("Command...", StringArgument.greedyString())
                         .executes(cs -> {
                             try {
                                 String command = cs.getArgument("Command...", String.class);
