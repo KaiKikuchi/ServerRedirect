@@ -16,25 +16,25 @@ import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.DisconnectedScreen;
-import net.minecraft.client.gui.screen.TitleScreen;
-import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
-import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
-import net.minecraft.client.network.ServerAddress;
-import net.minecraft.client.network.ServerInfo;
-import net.minecraft.client.network.ServerInfo.ServerType;
-import net.minecraft.command.EntitySelector;
-import net.minecraft.command.argument.EntityArgumentType;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.ServerData.Type;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.selector.EntitySelector;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -59,17 +59,17 @@ public class ServerRedirect implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        PayloadTypeRegistry.playS2C().register(RedirectAddressPayload.PACKET_ID, RedirectAddressPayload.PACKET_CODEC);
-        PayloadTypeRegistry.playS2C().register(FallbackAddressPayload.PACKET_ID, FallbackAddressPayload.PACKET_CODEC);
-        PayloadTypeRegistry.playS2C().register(AnnounceAddressPayload.PACKET_ID, AnnounceAddressPayload.PACKET_CODEC);
-        PayloadTypeRegistry.playC2S().register(AnnounceAddressPayload.PACKET_ID, AnnounceAddressPayload.PACKET_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(RedirectAddressPayload.PACKET_ID, RedirectAddressPayload.PACKET_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FallbackAddressPayload.PACKET_ID, FallbackAddressPayload.PACKET_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(AnnounceAddressPayload.PACKET_ID, AnnounceAddressPayload.PACKET_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(AnnounceAddressPayload.PACKET_ID, AnnounceAddressPayload.PACKET_CODEC);
 
         if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) {
             ClientPlayNetworking.registerGlobalReceiver(RedirectAddressPayload.PACKET_ID, (payload, context) -> {
                 try {
                     String addr = payload.addr();
                     if (ADDRESS_PREVALIDATOR.matcher(addr).matches()) {
-                        context.client().executeSync(() -> {
+                        context.client().executeBlocking(() -> {
                             try {
                                 redirect(addr);
                             } catch (Exception e) {
@@ -86,7 +86,7 @@ public class ServerRedirect implements ModInitializer {
                 try {
                     String addr = payload.addr();
                     if (ADDRESS_PREVALIDATOR.matcher(addr).matches()) {
-                        if (ClientFallbackEvent.EVENT.invoker().fallback(addr) != ActionResult.SUCCESS) {
+                        if (ClientFallbackEvent.EVENT.invoker().fallback(addr) != InteractionResult.SUCCESS) {
                             return;
                         }
 
@@ -99,17 +99,17 @@ public class ServerRedirect implements ModInitializer {
 
             ClientTickEvents.START_CLIENT_TICK.register(c -> {
                 try {
-                    if (connected == (c.world == null)) {
-                        connected = c.world != null;
+                    if (connected == (c.level == null)) {
+                        connected = c.level != null;
                         if (connected) {
                             ClientPlayNetworking.send(new AnnounceAddressPayload());
                         }
                     } else if (fallbackServerAddress != null) {
-                        if (c.currentScreen instanceof DisconnectedScreen) {
+                        if (c.gui.screen() instanceof DisconnectedScreen) {
                             String addr = fallbackServerAddress;
                             fallbackServerAddress = null;
                             redirect(addr);
-                        } else if (c.currentScreen instanceof TitleScreen || c.currentScreen instanceof MultiplayerScreen) {
+                        } else if (c.gui.screen() instanceof TitleScreen || c.gui.screen() instanceof JoinMultiplayerScreen) {
                             fallbackServerAddress = null;
                         }
                     }
@@ -122,32 +122,32 @@ public class ServerRedirect implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             try {
                 dispatcher.register(
-                        CommandManager.literal("redirect")
-                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
+                        Commands.literal("redirect")
+                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .redirect(dispatcher.register(
-                                        CommandManager.literal("serverredirect")
-                                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
+                                        Commands.literal("serverredirect")
+                                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                                 .then(commandAddress(ServerRedirect::sendTo))
                                 ))
                 );
                 dispatcher.register(
-                        CommandManager.literal("fallback")
-                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
+                        Commands.literal("fallback")
+                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .redirect(dispatcher.register(
-                                        CommandManager.literal("fallbackserver")
-                                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
+                                        Commands.literal("fallbackserver")
+                                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                                 .then(commandAddress(ServerRedirect::sendFallbackTo))
                                 ))
                 );
 
                 dispatcher.register(
-                        CommandManager.literal("ifplayercanredirect")
-                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
+                        Commands.literal("ifplayercanredirect")
+                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .then(commandIfPlayerRedirect(false))
                 );
                 dispatcher.register(
-                        CommandManager.literal("ifplayercannotredirect")
-                                .requires(CommandManager.requirePermissionLevel(CommandManager.GAMEMASTERS_CHECK))
+                        Commands.literal("ifplayercannotredirect")
+                                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .then(commandIfPlayerRedirect(true))
                 );
             } catch (Exception e) {
@@ -157,7 +157,7 @@ public class ServerRedirect implements ModInitializer {
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, srv) -> {
             try {
-                players.remove(handler.player.getUuid());
+                players.remove(handler.player.getUUID());
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -165,25 +165,25 @@ public class ServerRedirect implements ModInitializer {
 
         ServerPlayNetworking.registerGlobalReceiver(AnnounceAddressPayload.PACKET_ID, (payload, context) -> {
             try {
-                players.add(context.player().getUuid());
+                players.add(context.player().getUUID());
             } catch (Exception e) {
                 e.printStackTrace();
             }
         });
     }
 
-    private ArgumentBuilder<ServerCommandSource, ?> commandAddress(BiConsumer<ServerPlayerEntity, String> consumer) {
-        return CommandManager.argument("Player(s)", EntityArgumentType.players())
-                .then(CommandManager.argument("Server Address", StringArgumentType.greedyString())
+    private ArgumentBuilder<CommandSourceStack, ?> commandAddress(BiConsumer<ServerPlayer, String> consumer) {
+        return Commands.argument("Player(s)", EntityArgument.players())
+                .then(Commands.argument("Server Address", StringArgumentType.greedyString())
                         .executes(cs -> {
                             try {
                                 String addr = cs.getArgument("Server Address", String.class);
                                 if (!ADDRESS_PREVALIDATOR.matcher(addr).matches()) {
-                                    cs.getSource().sendError(Text.literal("Invalid Server Address"));
+                                    cs.getSource().sendFailure(Component.literal("Invalid Server Address"));
                                     return 0;
                                 }
 
-                                cs.getArgument("Player(s)", EntitySelector.class).getPlayers(cs.getSource()).forEach(p -> {
+                                cs.getArgument("Player(s)", EntitySelector.class).findPlayers(cs.getSource()).forEach(p -> {
                                     try {
                                         consumer.accept(p, addr);
                                     } catch (Exception e) {
@@ -197,17 +197,17 @@ public class ServerRedirect implements ModInitializer {
                         }));
     }
 
-    private ArgumentBuilder<ServerCommandSource, ?> commandIfPlayerRedirect(boolean not) {
-        return CommandManager.argument("Player(s)", EntityArgumentType.players())
-                .then(CommandManager.argument("Command...", StringArgumentType.greedyString())
+    private ArgumentBuilder<CommandSourceStack, ?> commandIfPlayerRedirect(boolean not) {
+        return Commands.argument("Player(s)", EntityArgument.players())
+                .then(Commands.argument("Command...", StringArgumentType.greedyString())
                         .executes(cs -> {
                             try {
                                 String command = cs.getArgument("Command...", String.class);
 
-                                cs.getArgument("Player(s)", EntitySelector.class).getPlayers(cs.getSource()).forEach(p -> {
+                                cs.getArgument("Player(s)", EntitySelector.class).findPlayers(cs.getSource()).forEach(p -> {
                                     try {
                                         if (isUsingServerRedirect(p) != not) {
-                                            cs.getSource().getWorld().getServer().getCommandManager().parseAndExecute(cs.getSource(), command.replace("%PlayerName", p.getGameProfile().name()).replace("%PlayerId", p.getUuidAsString()));
+                                            cs.getSource().getLevel().getServer().getCommands().performPrefixedCommand(cs.getSource(), command.replace("%PlayerName", p.getGameProfile().name()).replace("%PlayerId", p.getStringUUID()));
                                         }
                                     } catch (Exception e) {
                                         e.printStackTrace();
@@ -229,24 +229,24 @@ public class ServerRedirect implements ModInitializer {
      */
     @Environment(EnvType.CLIENT)
     public static void redirect(String serverAddress) {
-        if (!MinecraftClient.getInstance().isOnThread()) {
+        if (!Minecraft.getInstance().isSameThread()) {
             throw new IllegalStateException("Not in the main thread");
         }
 
-        if (ClientRedirectEvent.EVENT.invoker().redirect(serverAddress) != ActionResult.SUCCESS) {
+        if (ClientRedirectEvent.EVENT.invoker().redirect(serverAddress) != InteractionResult.SUCCESS) {
             return;
         }
 
         LOGGER.info("Connecting to {}", serverAddress);
-        final MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world != null) {
-            client.world.disconnect(Text.empty());
+        final Minecraft client = Minecraft.getInstance();
+        if (client.level != null) {
+            client.level.disconnect(Component.empty());
         }
 
-        client.disconnect(Text.empty());
+        client.disconnectFromWorld(Component.empty());
 
-        client.setScreen(new MultiplayerScreen(new TitleScreen()));
-        ConnectScreen.connect(client.currentScreen, client, ServerAddress.parse(serverAddress), new ServerInfo(serverAddress, serverAddress, ServerType.OTHER), false, null);
+        client.gui.setScreen(new JoinMultiplayerScreen(new TitleScreen()));
+        ConnectScreen.startConnecting(client.gui.screen(), client, ServerAddress.parseString(serverAddress), new ServerData(serverAddress, serverAddress, Type.OTHER), false, null);
     }
 
 
@@ -258,8 +258,8 @@ public class ServerRedirect implements ModInitializer {
      * @param player        the player's instance
      * @return true if the redirect message was sent to the specified player
      */
-    public static boolean sendTo(ServerPlayerEntity player, String serverAddress) {
-        if (PlayerRedirectEvent.EVENT.invoker().redirect(player, serverAddress) != ActionResult.SUCCESS) {
+    public static boolean sendTo(ServerPlayer player, String serverAddress) {
+        if (PlayerRedirectEvent.EVENT.invoker().redirect(player, serverAddress) != InteractionResult.SUCCESS) {
             return false;
         }
         ServerPlayNetworking.send(player, new RedirectAddressPayload(serverAddress));
@@ -273,8 +273,8 @@ public class ServerRedirect implements ModInitializer {
      */
     public static void sendToAll(MinecraftServer server, String serverAddress) {
         RedirectAddressPayload payload = new RedirectAddressPayload(serverAddress);
-        for (ServerPlayerEntity player : PlayerLookup.all(server)) {
-            if (PlayerRedirectEvent.EVENT.invoker().redirect(player, serverAddress) == ActionResult.SUCCESS) {
+        for (ServerPlayer player : PlayerLookup.all(server)) {
+            if (PlayerRedirectEvent.EVENT.invoker().redirect(player, serverAddress) == InteractionResult.SUCCESS) {
                 ServerPlayNetworking.send(player, payload);
             }
         }
@@ -288,8 +288,8 @@ public class ServerRedirect implements ModInitializer {
      * @param player        the player's instance
      * @return true if the redirect message was sent to the specified player
      */
-    public static boolean sendFallbackTo(ServerPlayerEntity player, String serverAddress) {
-        if (PlayerFallbackEvent.EVENT.invoker().fallback(player, serverAddress) != ActionResult.SUCCESS) {
+    public static boolean sendFallbackTo(ServerPlayer player, String serverAddress) {
+        if (PlayerFallbackEvent.EVENT.invoker().fallback(player, serverAddress) != InteractionResult.SUCCESS) {
             return false;
         }
         ServerPlayNetworking.send(player, new FallbackAddressPayload(serverAddress));
@@ -303,8 +303,8 @@ public class ServerRedirect implements ModInitializer {
      */
     public static void sendFallbackToAll(MinecraftServer server, String serverAddress) {
         FallbackAddressPayload payload = new FallbackAddressPayload(serverAddress);
-        for (ServerPlayerEntity player : PlayerLookup.all(server)) {
-            if (PlayerFallbackEvent.EVENT.invoker().fallback(player, serverAddress) == ActionResult.SUCCESS) {
+        for (ServerPlayer player : PlayerLookup.all(server)) {
+            if (PlayerFallbackEvent.EVENT.invoker().fallback(player, serverAddress) == InteractionResult.SUCCESS) {
                 ServerPlayNetworking.send(player, payload);
             }
         }
@@ -317,8 +317,8 @@ public class ServerRedirect implements ModInitializer {
      * @param player the player to check
      * @return whether the specified player is using Server Redirect
      */
-    public static boolean isUsingServerRedirect(ServerPlayerEntity player) {
-        return isUsingServerRedirect(player.getUuid());
+    public static boolean isUsingServerRedirect(ServerPlayer player) {
+        return isUsingServerRedirect(player.getUUID());
     }
 
     /**
@@ -369,71 +369,71 @@ public class ServerRedirect implements ModInitializer {
     public interface ClientRedirectEvent {
         Event<ClientRedirectEvent> EVENT = EventFactory.createArrayBacked(ClientRedirectEvent.class, listeners -> address -> {
             for (ClientRedirectEvent listener : listeners) {
-                ActionResult result = listener.redirect(address);
+                InteractionResult result = listener.redirect(address);
 
-                if (result != ActionResult.PASS) {
+                if (result != InteractionResult.PASS) {
                     return result;
                 }
             }
 
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         });
 
-        ActionResult redirect(String address);
+        InteractionResult redirect(String address);
     }
 
     @Environment(EnvType.CLIENT)
     public interface ClientFallbackEvent {
         Event<ClientFallbackEvent> EVENT = EventFactory.createArrayBacked(ClientFallbackEvent.class, listeners -> address -> {
             for (ClientFallbackEvent listener : listeners) {
-                ActionResult result = listener.fallback(address);
+                InteractionResult result = listener.fallback(address);
 
-                if (result != ActionResult.PASS) {
+                if (result != InteractionResult.PASS) {
                     return result;
                 }
             }
 
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         });
 
-        ActionResult fallback(String address);
+        InteractionResult fallback(String address);
     }
 
     public interface PlayerRedirectEvent {
         Event<PlayerRedirectEvent> EVENT = EventFactory.createArrayBacked(PlayerRedirectEvent.class, listeners -> (player, address) -> {
             for (PlayerRedirectEvent listener : listeners) {
-                ActionResult result = listener.redirect(player, address);
+                InteractionResult result = listener.redirect(player, address);
 
-                if (result != ActionResult.PASS) {
+                if (result != InteractionResult.PASS) {
                     return result;
                 }
             }
 
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         });
 
-        ActionResult redirect(ServerPlayerEntity player, String address);
+        InteractionResult redirect(ServerPlayer player, String address);
     }
 
     public interface PlayerFallbackEvent {
         Event<PlayerFallbackEvent> EVENT = EventFactory.createArrayBacked(PlayerFallbackEvent.class, listeners -> (player, address) -> {
             for (PlayerFallbackEvent listener : listeners) {
-                ActionResult result = listener.fallback(player, address);
+                InteractionResult result = listener.fallback(player, address);
 
-                if (result != ActionResult.PASS) {
+                if (result != InteractionResult.PASS) {
                     return result;
                 }
             }
 
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         });
 
-        ActionResult fallback(ServerPlayerEntity player, String address);
+        InteractionResult fallback(ServerPlayer player, String address);
     }
 
-    public record RedirectAddressPayload(String addr) implements CustomPayload {
-        public static final Id<RedirectAddressPayload> PACKET_ID = new Id<>(Identifier.of("srvredirect", "red"));
-        public static final PacketCodec<ByteBuf, RedirectAddressPayload> PACKET_CODEC = new PacketCodec<>() {
+    public record RedirectAddressPayload(String addr) implements CustomPacketPayload {
+        public static final Type<RedirectAddressPayload> PACKET_ID = new Type<>(Identifier.fromNamespaceAndPath("srvredirect", "red"));
+        public static final StreamCodec<ByteBuf, RedirectAddressPayload> PACKET_CODEC = new StreamCodec<>() {
             @Override
             public RedirectAddressPayload decode(ByteBuf buf) {
                 buf.readByte(); // discriminator
@@ -448,14 +448,14 @@ public class ServerRedirect implements ModInitializer {
         };
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return PACKET_ID;
         }
     }
 
-    public record FallbackAddressPayload(String addr) implements CustomPayload {
-        public static final Id<FallbackAddressPayload> PACKET_ID = new Id<>(Identifier.of("srvredirect", "fal"));
-        public static final PacketCodec<ByteBuf, FallbackAddressPayload> PACKET_CODEC = new PacketCodec<>() {
+    public record FallbackAddressPayload(String addr) implements CustomPacketPayload {
+        public static final Type<FallbackAddressPayload> PACKET_ID = new Type<>(Identifier.fromNamespaceAndPath("srvredirect", "fal"));
+        public static final StreamCodec<ByteBuf, FallbackAddressPayload> PACKET_CODEC = new StreamCodec<>() {
             @Override
             public FallbackAddressPayload decode(ByteBuf buf) {
                 buf.readByte(); // discriminator
@@ -470,14 +470,14 @@ public class ServerRedirect implements ModInitializer {
         };
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return PACKET_ID;
         }
     }
 
-    public record AnnounceAddressPayload() implements CustomPayload {
-        public static final Id<AnnounceAddressPayload> PACKET_ID = new Id<>(Identifier.of("srvredirect", "ann"));
-        public static final PacketCodec<ByteBuf, AnnounceAddressPayload> PACKET_CODEC = new PacketCodec<>() {
+    public record AnnounceAddressPayload() implements CustomPacketPayload {
+        public static final Type<AnnounceAddressPayload> PACKET_ID = new Type<>(Identifier.fromNamespaceAndPath("srvredirect", "ann"));
+        public static final StreamCodec<ByteBuf, AnnounceAddressPayload> PACKET_CODEC = new StreamCodec<>() {
             @Override
             public AnnounceAddressPayload decode(ByteBuf buf) {
                 buf.readByte(); // discriminator
@@ -491,7 +491,7 @@ public class ServerRedirect implements ModInitializer {
         };
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return PACKET_ID;
         }
     }
